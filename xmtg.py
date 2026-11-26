@@ -14,6 +14,7 @@ from datetime import datetime
 from pathlib import Path
 
 import paho.mqtt.client as mqtt
+import requests
 from garminconnect import (
     Garmin,
     GarminConnectAuthenticationError,
@@ -166,7 +167,12 @@ def on_message(client, userdata, msg):
         log.info("Body composition data uploaded to Garmin Connect")
     except GarminConnectTooManyRequestsError as exc:
         log.error("Garmin rate-limit hit: %s", exc)
-    except (GarminConnectAuthenticationError, GarminConnectConnectionError) as exc:
+    except (
+        GarminConnectAuthenticationError,
+        GarminConnectConnectionError,
+        requests.exceptions.RequestException,  # e.g. connection reset by peer
+    ) as exc:
+        # Never let an exception escape the MQTT callback: it kills loop_forever().
         log.error("Garmin upload failed: %s", exc)
 
 
