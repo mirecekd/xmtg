@@ -9,7 +9,9 @@ rate-limit the IP otherwise).
 import json
 import logging
 import os
+import random
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -34,6 +36,11 @@ garmin_user = os.environ["GARMIN_USER"]
 garmin_pass = os.environ["GARMIN_PASS"]
 tokenstore = os.environ.get("GARMIN_TOKENSTORE", "/data/garminconnect")
 tokenstore_path = str(Path(tokenstore).expanduser())
+
+# Transient upload errors are retried with exponential backoff + jitter.
+# Runs inside the MQTT callback (blocks the network loop), so keep the total small.
+upload_retries = int(os.environ.get("UPLOAD_RETRIES", "5"))  # total attempts
+upload_backoff = float(os.environ.get("UPLOAD_BACKOFF", "2"))  # seconds, doubles each retry
 
 verbose = os.environ.get("VERBOSE", "").lower() in ("1", "true", "yes")
 
@@ -190,7 +197,6 @@ def upload_body_composition(
     metabolic_age: int,
 ) -> None:
     """Upload body composition; on auth failure re-login once and retry."""
-    global garmin
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     kwargs = dict(
@@ -211,12 +217,28 @@ def upload_body_composition(
     def _do_upload() -> None:
         ensure_garmin().add_body_composition(**kwargs)
 
-    try:
-        _do_upload()
-    except GarminConnectAuthenticationError as exc:
-        log.warning("Auth error during upload (%s) — re-initialising Garmin client", exc)
-        garmin = None
-        _do_upload()
+    def _upload_with_auth_retry() -> None:
+        global garmin
+        try:
+            _do_upload()
+        except GarminConnectAuthenticationError as exc:
+            log.warning("Auth error during upload (%s) — re-initialising Garmin client", exc)
+            garmin = None
+            _do_upload()
+
+    for attempt in range(1, upload_retries + 1):
+        try:
+            _upload_with_auth_retry()
+            return
+        except (GarminConnectConnectionError, requests.exceptions.RequestException) as exc:
+            if attempt == upload_retries:
+                raise
+            delay = upload_backoff * 2 ** (attempt - 1) * random.uniform(0.8, 1.2)
+            log.warning(
+                "Garmin upload attempt %d/%d failed (%s) — retrying in %.1fs",
+                attempt, upload_retries, exc, delay,
+            )
+            time.sleep(delay)
 
 
 # --- Main ------------------------------------------------------------------ #

@@ -124,6 +124,8 @@ Container Manager just create a named volume / shared folder mount for
 | `GARMIN_PASS`        |    yes   | —                      | Garmin Connect password                        |
 | `GARMIN_TOKENSTORE`  |    no    | `/data/garminconnect`  | Directory used for persisted DI OAuth tokens   |
 | `VERBOSE`            |    no    | `false`                | Set to `1`/`true` to enable DEBUG logging      |
+| `UPLOAD_RETRIES`     |    no    | `5`                    | Max Garmin upload attempts (exponential backoff) |
+| `UPLOAD_BACKOFF`     |    no    | `2`                    | Initial retry delay in seconds, doubles each retry |
 
 ## Expected MQTT payload
 
